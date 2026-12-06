@@ -1,0 +1,26 @@
+[package]
+name = "weltiq-connectors"
+version = "0.1.0-alpha.1"
+edition = "2021"
+description = "One Rust client for WELTiQ paper accounts, with normalized market-data connectors"
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/weltenters/weltiqOpenConnector"
+homepage = "https://weltiq-open-connectors.unolee535140.chatgpt.site"
+publish = false
+include = ["src/**", "examples/**", "tests/**", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE"]
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rust_decimal = { version = "1", features = ["serde-with-str"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "io-std"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+
+[[bin]]
+name = "weltiq-market-data"
+path = "src/bin/market_data.rs"

@@ -1,62 +1,128 @@
-# weltiq Open Connector
+# WELTiQ Open Connectors — Rust
 
-**One interface for broker and exchange orders and accounts.**
+One interface to WELTiQ paper trading, with market-data adapters behind the server.
 
-[한국어](README.ko.md) · [weltiq](https://weltiq.ai/) · [Questions and ideas](https://github.com/weltenters/weltiqOpenConnector/discussions)
+**Version 0.1.0-alpha.1 · Apache-2.0 · GitHub source prerelease.**
 
-> **Project introduction · source release in preparation.**
-> This repository currently contains project and community documentation only. SDK source code, installable packages, and releases are not available yet. The scope below describes what we plan to publish, not a list of currently supported integrations. A release date has not been announced.
+[Website](https://weltiq-open-connectors.unolee535140.chatgpt.site) ·
+[Release](https://github.com/weltenters/weltiqOpenConnector/releases/tag/v0.1.0-alpha.1) ·
+[Specification](docs/rust-sdk-2026-12-06-v1.1.md) · [한국어](README.ko.md)
 
-## Why we are building this
+This alpha is distributed through GitHub, not crates.io. The production WELTiQ
+connector API rollout and provider credential certification are separate from this
+source release. Use the paper example only with a compatible, provisioned server.
 
-Broker and exchange APIs use different authentication flows, order formats, account models, and error responses. Developers repeatedly write and maintain the same integration code before they can work on their own tools.
+Your program uses one WELTiQ API key. The private WELTiQ service owns paper accounts,
+normalizes provider quotes, applies its existing approval rules, and records simulated
+orders in its existing ledger. Broker credentials stay on the server.
 
-weltiq Open Connector is a planned open-source SDK that brings selected official broker and exchange APIs behind a common order and account interface. Our aim is to make those integrations reusable and inspectable, while keeping each provider's supported features and limitations explicit.
+```rust
+use weltiq_connectors::{Client, Market};
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+let client = Client::new(
+    &std::env::var("WELTIQ_BASE_URL")?,
+    &std::env::var("WELTIQ_API_KEY")?,
+)?;
+let account = client.create_account(Market::BinanceSpot).await?;
+let balance = client.account(&account).await?;
+let quote = client.quote(Market::BinanceSpot, "BTCUSDT").await?;
+println!("Account: {account:?}\nBalance: {balance:?}\nQuote: {quote:?}");
+Ok(())
+}
+```
 
-You write the strategy or the tool. The connector handles the API integration. This project does not provide investment recommendations or promise trading results.
+## Install and try
 
-## What we plan to publish
+Pin the release in your application's `Cargo.toml`:
 
-- Common interfaces for orders, order status, cancellations, amendments, balances, and positions.
-- Adapters for selected official broker and exchange APIs.
-- A client for the weltiq paper trading service, so the first guided experience can use virtual funds.
-- Provider capability information, error handling contracts, tests, and connection guides.
-- Python examples and a command-line client for working with your own account.
+```toml
+[dependencies]
+weltiq-connectors = { git = "https://github.com/weltenters/weltiqOpenConnector", tag = "v0.1.0-alpha.1" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
 
-Providers differ. An accepted order is not necessarily filled, a cancellation request is not a completed cancellation, and unsupported features must be identified explicitly. Supported providers, environments, and verified operations will be published with each release.
+To build and run the credential-free HTTP contract tests:
 
-This repository will publish weltiq's integration code. It does not publish or grant access to a broker's trading server. Using a provider's API still requires the account, permissions, and terms that provider specifies.
+```sh
+git clone --branch v0.1.0-alpha.1 --depth 1 https://github.com/weltenters/weltiqOpenConnector.git
+cd weltiqOpenConnector
+cargo test --locked
+```
 
-## How it relates to weltiq
+Read public Binance market-data snapshots without a WELTiQ account or API key:
 
-| | Open Connector SDK · planned | weltiq managed service |
+```sh
+cargo run --locked --bin weltiq-market-data -- binance BTCUSDT
+```
+
+Press Ctrl-C to stop polling. Provider availability and network restrictions apply.
+This operator-facing feed example only reads quotes; the unified paper account API
+is demonstrated separately by `cargo run --locked --example paper_cycle`.
+The paper example reads
+`WELTIQ_BASE_URL`, `WELTIQ_API_KEY` and optional `WELTIQ_MARKET`.
+Without `WELTIQ_ORDER_JSON` it only ensures and reads an account. With that variable,
+it places a simulated order, verifies idempotency with the same request, and requests
+cancellation. The server must have enabled this API and granted `read-data` and
+`operate-sim`; order approval envelopes and market entitlements still apply.
+
+## Markets and providers
+
+| WELTiQ market | Provider | Implementation |
 |---|---|---|
-| Where it runs | Your application and environment | weltiq's hosted service |
-| Direct broker credentials | Configured and managed in your environment | Supported connections use the service's credential management |
-| Operations and records | Your application integrates the SDK and manages its own operation and storage | Account views, execution records, and managed features follow the service's current availability and plan |
-| Paper trading | A client connects to the weltiq paper service | The hosted service provides the paper environment |
-| What is being opened | Selected connector code, interfaces, tests, and documentation | The hosted platform is a separate product |
+| `krx` | Korea Investment & Securities (KIS) | Rust REST BBO |
+| `krx` | NH Investment & Securities (NH PLUG) | Rust REST BBO |
+| `krx` | Kiwoom Securities | Rust REST BBO |
+| `binance-spot` | Binance | Rust REST BBO, USDT pairs |
+| `bybit-spot` | Bybit | Rust REST BBO, USDT pairs |
+| `us-equity` | Interactive Brokers | Private server bridge using existing IBKR OAuth session |
+| `cme` | AMP Futures via Rithmic | Private server bridge using Rithmic ticker plant |
 
-The planned SDK does not include the hosted paper engine, a local simulation engine, strategy or backtesting engines, customer key storage, billing, or a multi-user service backend. Some managed connectors may remain outside the public SDK; the two support lists will be identified separately.
+All seven use the same Rust account/order interface. IBKR and Rithmic authentication
+and sessions remain private integrations; this crate does not contain their wire
+clients. Provider fixtures and local server integration are tested. Live credential,
+entitlement and conformance validation are separate release requirements.
 
-The guided first connection is planned around weltiq paper trading, which requires a weltiq account and follows its service limits. Direct connections to other supported providers are intended to work without requiring a weltiq account. Keys for those direct connections stay in your environment and are not automatically sent to weltiq.
+`MarketDataConnector` is for the server operator. `weltiq-market-data <provider>
+<symbol>...` emits normalized JSON lines. Domestic adapters read `WELTIQ_FEED_KEY`
+and `WELTIQ_FEED_SECRET`; Binance and Bybit public quotes do not need keys.
+It only reads market data and has no provider order or withdrawal methods.
 
-For what you can use today, see [weltiq's API, MCP, and TradingView connections](https://weltiq.ai/integrations) and [service documentation](https://weltiq.ai/docs). Those service connections are separate from the unreleased Open Connector SDK.
+## Contract
 
-## Why open source
+- `create_account` ensures the active paper account for a settlement currency. It
+  reuses an existing account, preserves balances and obeys server account limits.
+  KRW, USD and USDT are never silently converted. A new account starts empty; the
+  existing server allocates paper capital to execution sleeves when provisioned.
+- `account` reports `paper_allocated_cash`. `available` and `equity` are nullable;
+  unknown values are not represented as zero.
+- Amounts use decimal strings on the wire and `rust_decimal::Decimal` in Rust.
+- `place_order` requires an account ID, stable `client_order_id`, thesis,
+  invalidation condition and UTC `client_ts`. The execution target is always `paper`.
+- Accepted means durably queued. Query `order` for execution state.
+- No automatic request retries. A transport failure after a write is
+  `UnknownOutcome`; reconcile the same client order ID before any new submission.
+  Reusing an ID with changed data is rejected by the server.
+- Cancellation acknowledgement is not proof of terminal cancellation; query the
+  order afterwards. Orders created by managed strategies are read-only here.
+- `quote.status`, `delay_seconds` and observation time remain visible. REST polls
+  do not pretend to be exchange trade events. No bars are synthesized from BBO.
+- HTTPS is required, except literal loopback for local tests. Redirects are disabled.
+  Credentials and raw provider response messages are omitted from errors and Debug.
 
-We want developers to be able to inspect how requests are authenticated, how orders and errors are translated, and what each connector supports. Shared contracts, tests, documentation, and release history should make those boundaries easier to understand and maintain.
+## License and boundaries
 
-We plan to release the SDK under **Apache-2.0**, allowing commercial reuse under that license. The final license will accompany the source release after the publication scope is verified. No SDK source license is being applied to weltiq's private service code by this announcement. Provider API and market-data terms remain separate.
+The code in this release is licensed under **Apache-2.0**, matching the existing
+SDK source license. See `LICENSE`. No WELTiQ strategy, backtester, matching engine,
+account database, private session integration or commercial server source is included.
+The software license does not grant exchange market-data redistribution rights or
+rights to WELTiQ/provider trademarks. Provider access and data agreements still apply.
 
-## Follow the project and suggest a connector
 
-- Use [Discussions](https://github.com/weltenters/weltiqOpenConnector/discussions) for questions, use cases, and connector suggestions.
-- Use [Issues](https://github.com/weltenters/weltiqOpenConnector/issues) for a concrete problem with the published documentation.
-- For a connector suggestion, include the provider name, its official API documentation link, and the operations you need. Do not include account details or credentials.
-- weltiq maintains the project. External pull requests are not accepted at this stage. See [CONTRIBUTING.md](CONTRIBUTING.md).
-- Report security concerns privately as described in [SECURITY.md](SECURITY.md).
+## Feedback and maintenance
 
-Source publication, verified connector coverage, installation instructions, and releases will be announced here as they become available. Suggestions inform prioritization; they do not commit us to a release date or provider integration.
-
-Maintained by weltiq / Weltenters. [Visit weltiq](https://weltiq.ai/).
+WELTiQ / Weltenters maintains this project. Use
+[Issues](https://github.com/weltenters/weltiqOpenConnector/issues) for reproducible
+SDK problems and [Discussions](https://github.com/weltenters/weltiqOpenConnector/discussions)
+for questions and connector requests. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[SECURITY.md](SECURITY.md). External source pull requests are not accepted at this stage.
